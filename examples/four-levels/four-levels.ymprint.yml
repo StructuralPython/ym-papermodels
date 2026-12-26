@@ -1,0 +1,5 @@
+# Example project for ym-papermodels: four levels of framing marked up on a PDF
+# (papermodels' own test drawing, tests/test_data/many_correspondents.pdf).
+_build:
+  documents:
+  - notes/04-pdf-pages.yml

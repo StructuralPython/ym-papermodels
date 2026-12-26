@@ -11,9 +11,9 @@ and then:
   beam diagram of a member, in the order listed under `show`.
 
     _papermodels_floor:
-      drawing: _drawings/floor-framing-01.svg
+      source: _drawings/floor-framing-01.svg
       joists: {spacing: 16 in}
-      loads: {residential: $loads.floor}
+      loads: {residential: {D: 15 psf, L: 40 psf}}
       rundown: true
       output: {namespace: floor, save: ../build/floor-models.json}
       show:
@@ -39,7 +39,8 @@ INCHES = {"pt": Fraction(1, 72), "in": Fraction(1), "ft": Fraction(12),
 LengthUnit = Literal["pt", "in", "ft", "mm", "cm", "m"]
 
 _NUMBER = r"[0-9]*\.?[0-9]+(?:/[0-9]+)?"
-_LENGTH = re.compile(rf"^\s*({_NUMBER})\s*(pt|in|ft|mm|cm|m)?\s*$")
+# A number, or a number (or imperial fraction, 1 1/2) and units forallpeople reads.
+_LENGTH = re.compile(r"^\s*[0-9]*\.?[0-9]+(?:\s+[0-9]+)?(?:/[0-9]+)?(?:\s+\S.*)?$")
 # "1/4 in = 1 ft", "3/16in=1ft", "1:50", "1 : 96"
 _SCALE_EQ = re.compile(rf"^\s*({_NUMBER})\s*(pt|in|mm|cm)\s*=\s*({_NUMBER})\s*(in|ft|mm|cm|m)\s*$")
 _SCALE_RATIO = re.compile(rf"^\s*1\s*:\s*({_NUMBER})\s*$")
@@ -51,15 +52,29 @@ LENGTH_SCHEMA = {
 }
 
 
-def length(value: Union[int, float, str], unit: str) -> float:
-    """'value' in 'unit': a plain number is already in it; or "16 in", "400 mm", "1/2 in"."""
+def model_units(units: "Units"):
+    """The papermodels ModelUnits for 'units' (quantities are read with forallpeople)."""
+    from papermodels.units import ModelUnits
+
+    return ModelUnits(length=units.length, force=units.force)
+
+
+def length(value: Any, unit: str, force: str = "lb") -> float:
+    """
+    'value' in 'unit': a plain number is already in it; text such as "16 in",
+    "400 mm" or "1 1/2 in", or a forallpeople Physical, is converted.
+    """
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return float(value)
-    match = _LENGTH.match(str(value))
-    if not match:
+    from papermodels.units import ModelUnits, UnitsError
+
+    try:
+        number = ModelUnits(length=unit, force=force).length_number(value)
+    except UnitsError as err:
+        raise ValueError(f"{value!r} is not a length ({err}); write e.g. 16 in, 1.33 ft or 400 mm") from None
+    if not isinstance(number, float):
         raise ValueError(f"{value!r} is not a length; write e.g. 16 in, 1.33 ft or 400 mm")
-    number = Fraction(match.group(1))
-    return float(number * INCHES[match.group(2) or unit] / INCHES[unit])
+    return number
 
 
 def scale_factor(scale: Union[int, float, str, None], drawing: str, model: str) -> Decimal:
@@ -102,8 +117,8 @@ class Units(_Model):
         "pt for a PDF or DXF read with a paper `scale`.")
     length: LengthUnit = Field("ft", description="Lengths in the models, the plots and the tables.")
     force: str = Field(
-        "lb", description="The force unit the loads are in. A label only: loads are plain numbers, "
-        "taken as given, so pressures are force/length² and line loads force/length.")
+        "lb", description="The force unit of the models and tables (lb, kip, N, kN). Loads written "
+        "with units (15 psf, 2.4 kPa) are converted to it; plain numbers are taken as force/length².")
 
     def line_load(self) -> str:
         return {("lb", "ft"): "plf", ("kip", "ft"): "klf"}.get((self.force, self.length), f"{self.force}/{self.length}")
@@ -166,6 +181,49 @@ class Output(_Model):
 
 # --- what to show ----------------------------------------------------------------------
 
+_RANGE = re.compile(r"^\s*(\d+)?\s*[:\-]\s*(\d+)?\s*$")
+
+
+def page_numbers(spec: Union[int, str, list, None], count: Optional[int] = None) -> Optional[list[int]]:
+    """
+    The page numbers (1-based, in order, without repeats) in 'spec': numbers and
+    ranges such as [1, 2, "4:8"] (4 to 8, both included), "3:" (3 to the last
+    page) or "1, 3". None stays None (every page). With 'count' (the pages
+    there are), open ranges are closed and pages past it are refused.
+    """
+    if spec is None:
+        return None
+    items = spec if isinstance(spec, list) else [spec]
+    parts: list = []
+    for item in items:
+        if isinstance(item, str) and "," in item:
+            parts.extend(p for p in item.split(",") if p.strip())
+        else:
+            parts.append(item)
+    pages: list[int] = []
+    for part in parts:
+        if isinstance(part, bool):
+            raise ValueError(f"{part!r} is not a page number")
+        if isinstance(part, int) or (isinstance(part, str) and part.strip().isdigit()):
+            first = last = int(part)
+        elif isinstance(part, str) and (m := _RANGE.match(part)) and (m.group(1) or m.group(2)):
+            first = int(m.group(1) or 1)
+            if m.group(2):
+                last = int(m.group(2))
+            elif count is not None:
+                last = count
+            else:
+                last = first  # checked again once the page count is known
+        else:
+            raise ValueError(f"{part!r} is not a page number or range; write e.g. 3, 4:8 or 3:")
+        if first < 1 or last < first:
+            raise ValueError(f"{part!r} is not a page range: pages count from 1, e.g. 4:8")
+        if count is not None and last > count:
+            raise ValueError(f"page {last} is past the last page ({count})")
+        pages.extend(n for n in range(first, last + 1) if n not in pages)
+    return pages
+
+
 Tags = Union[bool, list[str]]
 
 
@@ -180,7 +238,14 @@ class PlotItem(_Shown):
     plot: Literal["framing", "trib_areas", "loads"] = Field(
         description="framing: the members and their tags. trib_areas: the framing, with the trib area "
         "of each member in `members`. loads: the framing over the area loads.")
-    plane: int = Field(0, description="The plane (page of the drawing) to plot.")
+    pages: Optional[Annotated[Union[int, str, list[Union[int, str]]], WithJsonSchema({
+        "anyOf": [{"type": "integer"}, {"type": "string"},
+                  {"type": "array", "items": {"type": ["integer", "string"]}}]})]] = Field(
+        None, description="The pages to plot, one plan each: page numbers and ranges, e.g. "
+        "[1, 2, 4:8], 3:, or \"1, 3\". Default: every page with members.")
+    sheet: Optional[bool] = Field(
+        None, description="With a PDF source: draw the members and their tags over the PDF page "
+        "itself. Default: true for framing, false for trib_areas and loads (drawn in plan).")
     tags: Tags = Field(True, description="Label the members: true, false, or the tags to label.")
     members: Optional[list[str]] = Field(
         None, description="trib_areas: the members whose trib areas to fill, as tags or patterns. "
@@ -225,12 +290,12 @@ ShowItem = Union[PlotItem, TableItem, BeamItem]
 class PapermodelsBlock(_Model):
     """The value of a `_papermodels` block."""
 
-    # Exactly one source.
-    drawing: Annotated[Any, WithJsonSchema({"type": "string"})] = Field(
-        None, description="A ymdraw drawing: its .svg file relative to the document, or a _drawing "
-        "block's namespace as $var. Shapes with a legend entry become members.")
-    pdf: Optional[str] = Field(None, description="A PDF with framing markup (Bluebeam, Acrobat), relative to the document.")
-    dxf: Optional[str] = Field(None, description="A DXF with framing on layers, relative to the document.")
+    # format: path tells YmStudio it's a file, not code (it edits `source` as Python by convention).
+    source: Annotated[Any, WithJsonSchema({"type": "string", "format": "path", "pattern": r"^\$|\.([sS][vV][gG]|[pP][dD][fF]|[dD][xX][fF])$",
+                                           "patternErrorMessage": "A .svg, .pdf or .dxf file, or a $var."})] = Field(
+        description="The framing plan, relative to the document; its kind is read from the extension. "
+        ".svg: a ymdraw drawing (or a _drawing block's namespace as $var), shapes with a legend entry "
+        "become members. .pdf: framing markup (Bluebeam, Acrobat). .dxf: framing on layers.")
 
     layers: Optional[dict[str, dict[str, Union[str, int]]]] = Field(
         None, description="With `dxf`: the legend entry of each layer, e.g. "
@@ -241,15 +306,18 @@ class PapermodelsBlock(_Model):
         None, description='A PDF or DXF: the paper scale ("1/4 in = 1 ft", "1:50"), or a number '
         "that turns drawing units into model units. Not needed for a ymdraw drawing.")
     cantilever_tolerance: Annotated[Union[float, str], WithJsonSchema(LENGTH_SCHEMA)] = Field(
-        0.02, description="A member end within this of a support bears on it rather than cantilevers.")
+        "6 in", description="Members span design spans, centre to centre of their supports: an end "
+        "inside a drawn wall or post, or past a beam line by less than this, bears on it. Only an "
+        "end past both is a cantilever.")
 
     joists: Union[Joists, list[Joists], None] = Field(
         None, description="Spread drawn joists into arrays: one setting, or a list with `members` "
         "to set arrays apart. Without it, each collector is the member drawn.")
     loads: dict[str, Annotated[Any, WithJsonSchema({
-        "anyOf": [{"type": "string"}, {"type": "object", "additionalProperties": {"type": "number"}}]})]] = Field(
+        "anyOf": [{"type": "string"}, {"type": "object", "additionalProperties": {"type": ["number", "string"]}}]})]] = Field(
         default_factory=dict, description="Each occupancy in the drawing's area loads: its pressure per "
-        "load case, e.g. residential: {D: 15, L: 40}, or a $var holding that mapping.")
+        "load case, e.g. residential: {D: 15 psf, L: 40 psf}, or a $var holding that mapping (from a "
+        "yaml+units data file, say). Plain numbers are in units.force per units.length².")
     rundown: Union[bool, Rundown] = Field(
         False, description="Trace the loads down through the members (needs loadtracer and `loads`).")
 
@@ -257,17 +325,34 @@ class PapermodelsBlock(_Model):
     show: list[ShowItem] = Field(default_factory=list, description="What to put on the page, in order.")
 
     @model_validator(mode="after")
-    def _one_source(self):
-        given = [k for k in ("drawing", "pdf", "dxf") if getattr(self, k) is not None]
-        if len(given) != 1:
-            raise ValueError("give one of drawing, pdf or dxf" if not given else f"give only one of {given}")
+    def _checks(self):
+        kind = self.kind  # raises for a source it can't read
         if self.rundown and not self.loads:
             raise ValueError("rundown needs `loads`: the pressures of each occupancy in the drawing")
-        if self.dxf and not self.layers:
-            raise ValueError("a dxf needs `layers`: the legend entry of each layer")
-        if self.output.tagged_pdf and not self.pdf:
-            raise ValueError("output.tagged_pdf needs a `pdf` source")
+        if kind == "dxf" and not self.layers:
+            raise ValueError("a .dxf source needs `layers`: the legend entry of each layer")
+        if self.output.tagged_pdf and kind != "pdf":
+            raise ValueError("output.tagged_pdf needs a .pdf source")
+        for item in self.show:
+            if isinstance(item, PlotItem) and item.pages is not None:
+                page_numbers(item.pages)  # raises for one it can't read
+                if item.sheet and kind != "pdf":
+                    raise ValueError("sheet: true needs a .pdf source")
         return self
+
+    @property
+    def kind(self) -> Literal["drawing", "pdf", "dxf"]:
+        """What the source is: a ymdraw drawing (.svg or a $var), a PDF or a DXF."""
+        if not isinstance(self.source, str):
+            return "drawing"  # a _drawing block's namespace, already looked up
+        text = self.source.strip()
+        if text.startswith("$"):
+            return "drawing"
+        suffix = text.rsplit(".", 1)[-1].lower() if "." in text else ""
+        kinds = {"svg": "drawing", "pdf": "pdf", "dxf": "dxf"}
+        if suffix not in kinds:
+            raise ValueError(f"source {text!r} must be a .svg (ymdraw drawing), .pdf or .dxf file, or a $var")
+        return kinds[suffix]
 
     @field_validator("loads")
     @classmethod

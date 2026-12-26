@@ -4,7 +4,7 @@ _doc: {page-size: letter}
 
 Floor framing:
   - _papermodels_framing:
-      drawing: _drawings/floor-framing-01.svg
+      source: _drawings/floor-framing-01.svg
       show:
         - plot: framing
           joists: drawn

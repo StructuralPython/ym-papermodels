@@ -1,4 +1,5 @@
-# Floor loads, psf (ASCE 7-22 Table 4.3-1 for live load)
+# Floor loads (ASCE 7-22 Table 4.3-1 for live load). Written with units; the
+# _papermodels block converts them to the model's units (lb, ft).
 floor:
-  D: 15     # joists, subfloor, finishes, partitions allowance
-  L: 40     # residential, habitable areas
+  D: 15 psf   # joists, subfloor, finishes, partitions allowance
+  L: 40 psf   # residential, habitable areas
