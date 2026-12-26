@@ -1,0 +1,20 @@
+# Joist arrays and the plans that check them: the framing with every joist,
+# the trib area of each girder, and the area loads.
+_doc: {page-size: letter}
+
+Floor framing plans:
+  - _papermodels_floor:
+      drawing: _drawings/floor-framing-01.svg
+      joists:
+        spacing: 16 in
+      show:
+        - plot: framing
+          highlight: [FB0.0]
+          caption: Joists at 16 in. on centre, spread from the one joist drawn in each bay
+        - plot: trib_areas
+          tags: [FB0.0, FB0.1, W0.0, W0.1]
+          caption: What each girder carries, to halfway along the joists either side
+        - plot: trib_areas
+          members: [J0.1]
+          joists: drawn
+          caption: "The representative joist of J0.1: the most heavily loaded in its array"

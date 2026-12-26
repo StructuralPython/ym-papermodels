@@ -1,0 +1,4 @@
+# Floor loads, psf (ASCE 7-22 Table 4.3-1 for live load)
+floor:
+  D: 15     # joists, subfloor, finishes, partitions allowance
+  L: 40     # residential, habitable areas

@@ -1,0 +1,688 @@
+{
+  "$defs": {
+    "BeamItem": {
+      "additionalProperties": false,
+      "description": "A member as a beamz9000 beam diagram (needs beamz9000).",
+      "properties": {
+        "caption": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Text under it.",
+          "title": "Caption"
+        },
+        "width_ratio": {
+          "default": 1.0,
+          "description": "Its width, as a fraction of the content width.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Width Ratio",
+          "type": "number"
+        },
+        "beam": {
+          "description": "The member's tag, e.g. FB0.0 (or J0.1 for an array's representative joist).",
+          "title": "Beam",
+          "type": "string"
+        },
+        "loads": {
+          "default": "auto",
+          "description": "rundown: the traced loads, at their magnitudes. sources: each load labelled with the member or area it comes from, no magnitudes. auto: rundown when there is one.",
+          "enum": [
+            "auto",
+            "rundown",
+            "sources"
+          ],
+          "title": "Loads",
+          "type": "string"
+        },
+        "results": {
+          "description": "With rundown loads: diagrams to add under the beam.",
+          "items": {
+            "enum": [
+              "forces",
+              "shear",
+              "moment",
+              "deflection",
+              "reactions"
+            ],
+            "type": "string"
+          },
+          "title": "Results",
+          "type": "array"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "e.g. 60 mm. Passed to the _beam block.",
+          "title": "Height"
+        }
+      },
+      "required": [
+        "beam"
+      ],
+      "title": "BeamItem",
+      "type": "object"
+    },
+    "Joists": {
+      "additionalProperties": false,
+      "description": "How a drawn joist becomes an array of joists (papermodels' JoistArrayModel):\nevery collector the filter takes is spread at `spacing` across the region\nits supports share.",
+      "properties": {
+        "members": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The collectors to spread, by tag prefix (J) or tag (J0.1). Default: all.",
+          "title": "Members"
+        },
+        "exclude": {
+          "description": "Collectors to leave as drawn, by tag prefix or tag.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Exclude",
+          "type": "array"
+        },
+        "spacing": {
+          "description": "Centre to centre, e.g. 16 in or 400 mm.",
+          "pattern": "^\\s*([0-9]*\\.?[0-9]+(?:/[0-9]+)?)\\s*(pt|in|ft|mm|cm|m)?\\s*$",
+          "patternErrorMessage": "A length: e.g. 16 in, 1.33 ft, 400 mm, or a number in the model's length unit.",
+          "title": "Spacing",
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "initial_offset": {
+          "default": 0,
+          "description": "From the start of the array to the first joist.",
+          "pattern": "^\\s*([0-9]*\\.?[0-9]+(?:/[0-9]+)?)\\s*(pt|in|ft|mm|cm|m)?\\s*$",
+          "patternErrorMessage": "A length: e.g. 16 in, 1.33 ft, 400 mm, or a number in the model's length unit.",
+          "title": "Initial Offset",
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        "at_start": {
+          "default": true,
+          "description": "A joist at the start of the array.",
+          "title": "At Start",
+          "type": "boolean"
+        },
+        "at_end": {
+          "default": true,
+          "description": "A joist at the end of the array.",
+          "title": "At End",
+          "type": "boolean"
+        },
+        "min_bearing": {
+          "default": 0.001,
+          "description": "A joist bears on a support it overlaps by at least this.",
+          "pattern": "^\\s*([0-9]*\\.?[0-9]+(?:/[0-9]+)?)\\s*(pt|in|ft|mm|cm|m)?\\s*$",
+          "patternErrorMessage": "A length: e.g. 16 in, 1.33 ft, 400 mm, or a number in the model's length unit.",
+          "title": "Min Bearing",
+          "type": [
+            "number",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "spacing"
+      ],
+      "title": "Joists",
+      "type": "object"
+    },
+    "Output": {
+      "additionalProperties": false,
+      "description": "Where the models go.",
+      "properties": {
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The document variable the results go in. Default: the block's id (floor for _papermodels_floor), else `papermodels`.",
+          "title": "Namespace"
+        },
+        "save": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A JSON file for the models, relative to the document, e.g. ../build/floor-models.json. Written on every render.",
+          "title": "Save"
+        },
+        "members": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The members to output, as tags or patterns: [FB*, J0.1-*]. Default: all.",
+          "title": "Members"
+        },
+        "joists": {
+          "default": "representative",
+          "description": "all: every joist of every array. representative: the most heavily loaded joist of each array, named after the array (J0.1). none: no joists.",
+          "enum": [
+            "all",
+            "representative",
+            "none"
+          ],
+          "title": "Joists",
+          "type": "string"
+        },
+        "precision": {
+          "default": 3,
+          "description": "Decimal places in the models.",
+          "maximum": 8,
+          "minimum": 0,
+          "title": "Precision",
+          "type": "integer"
+        },
+        "tagged_pdf": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "With `pdf`: a copy of the PDF with each member's tag added to its markup.",
+          "title": "Tagged Pdf"
+        }
+      },
+      "title": "Output",
+      "type": "object"
+    },
+    "PlotItem": {
+      "additionalProperties": false,
+      "description": "A plan of the framing, drawn from the graph.",
+      "properties": {
+        "caption": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Text under it.",
+          "title": "Caption"
+        },
+        "width_ratio": {
+          "default": 1.0,
+          "description": "Its width, as a fraction of the content width.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Width Ratio",
+          "type": "number"
+        },
+        "plot": {
+          "description": "framing: the members and their tags. trib_areas: the framing, with the trib area of each member in `members`. loads: the framing over the area loads.",
+          "enum": [
+            "framing",
+            "trib_areas",
+            "loads"
+          ],
+          "title": "Plot",
+          "type": "string"
+        },
+        "plane": {
+          "default": 0,
+          "description": "The plane (page of the drawing) to plot.",
+          "title": "Plane",
+          "type": "integer"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          ],
+          "default": true,
+          "description": "Label the members: true, false, or the tags to label.",
+          "title": "Tags"
+        },
+        "members": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "trib_areas: the members whose trib areas to fill, as tags or patterns. Default: every transfer member (beams, girders).",
+          "title": "Members"
+        },
+        "highlight": {
+          "description": "Members to draw in the accent colour.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Highlight",
+          "type": "array"
+        },
+        "joists": {
+          "default": "all",
+          "description": "all: every joist of each array. drawn: only the joist as drawn.",
+          "enum": [
+            "all",
+            "drawn"
+          ],
+          "title": "Joists",
+          "type": "string"
+        },
+        "legend": {
+          "default": true,
+          "description": "A key to the member types under the plan.",
+          "title": "Legend",
+          "type": "boolean"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": [
+                "number",
+                "string"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "e.g. 90 mm or 3.5 in. Default: the plan's shape, at most half the page.",
+          "title": "Height"
+        }
+      },
+      "required": [
+        "plot"
+      ],
+      "title": "PlotItem",
+      "type": "object"
+    },
+    "Rundown": {
+      "additionalProperties": false,
+      "description": "Options for tracing the loads down through the members, with loadtracer.",
+      "properties": {
+        "joist_loads": {
+          "default": "distributed",
+          "description": "distributed: each joist array loads its supports as one line load (uniform, or a polyline that follows the joist reactions). point: one point load per joist.",
+          "enum": [
+            "distributed",
+            "point"
+          ],
+          "title": "Joist Loads",
+          "type": "string"
+        },
+        "backend": {
+          "default": "pynite",
+          "description": "The library that analyses each member.",
+          "enum": [
+            "pynite",
+            "pycba"
+          ],
+          "title": "Backend",
+          "type": "string"
+        },
+        "on_error": {
+          "default": "collect",
+          "description": "collect: a member that can't be analysed is listed in the results' `errors` and the rundown goes on. raise: the block fails.",
+          "enum": [
+            "raise",
+            "collect"
+          ],
+          "title": "On Error",
+          "type": "string"
+        }
+      },
+      "title": "Rundown",
+      "type": "object"
+    },
+    "TableItem": {
+      "additionalProperties": false,
+      "description": "A table of the members.",
+      "properties": {
+        "caption": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Text under it.",
+          "title": "Caption"
+        },
+        "width_ratio": {
+          "default": 1.0,
+          "description": "Its width, as a fraction of the content width.",
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Width Ratio",
+          "type": "number"
+        },
+        "table": {
+          "description": "members: one row per output member: type, length, spans, supports and, with a rundown, the total line load per load case. load_path: what each member carries and bears on.",
+          "enum": [
+            "members",
+            "load_path"
+          ],
+          "title": "Table",
+          "type": "string"
+        },
+        "columns": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The columns to show, in order.",
+          "title": "Columns"
+        },
+        "members": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The members to list, as tags or patterns. Default: the output members.",
+          "title": "Members"
+        }
+      },
+      "required": [
+        "table"
+      ],
+      "title": "TableItem",
+      "type": "object"
+    },
+    "Units": {
+      "additionalProperties": false,
+      "description": "Units of the drawing, and of the numbers the block reads and writes.",
+      "properties": {
+        "drawing": {
+          "default": "in",
+          "description": "The drawing's unit: in for a ymdraw drawing (drawn to scale in inches), pt for a PDF or DXF read with a paper `scale`.",
+          "enum": [
+            "pt",
+            "in",
+            "ft",
+            "mm",
+            "cm",
+            "m"
+          ],
+          "title": "Drawing",
+          "type": "string"
+        },
+        "length": {
+          "default": "ft",
+          "description": "Lengths in the models, the plots and the tables.",
+          "enum": [
+            "pt",
+            "in",
+            "ft",
+            "mm",
+            "cm",
+            "m"
+          ],
+          "title": "Length",
+          "type": "string"
+        },
+        "force": {
+          "default": "lb",
+          "description": "The force unit the loads are in. A label only: loads are plain numbers, taken as given, so pressures are force/length\u00b2 and line loads force/length.",
+          "title": "Force",
+          "type": "string"
+        }
+      },
+      "title": "Units",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The value of a `_papermodels` block.",
+  "properties": {
+    "drawing": {
+      "default": null,
+      "description": "A ymdraw drawing: its .svg file relative to the document, or a _drawing block's namespace as $var. Shapes with a legend entry become members.",
+      "title": "Drawing",
+      "type": "string"
+    },
+    "pdf": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A PDF with framing markup (Bluebeam, Acrobat), relative to the document.",
+      "title": "Pdf"
+    },
+    "dxf": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A DXF with framing on layers, relative to the document.",
+      "title": "Dxf"
+    },
+    "layers": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "With `dxf`: the legend entry of each layer, e.g. S-JOIST: {Type: Joist, Rank: 0}, S-BEAM: {Type: Floor Beam, Rank: 1}.",
+      "title": "Layers"
+    },
+    "legend": {
+      "default": "legend",
+      "description": "The text that marks a legend entry.",
+      "title": "Legend",
+      "type": "string"
+    },
+    "units": {
+      "$ref": "#/$defs/Units"
+    },
+    "scale": {
+      "anyOf": [
+        {
+          "type": [
+            "number",
+            "string"
+          ]
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A PDF or DXF: the paper scale (\"1/4 in = 1 ft\", \"1:50\"), or a number that turns drawing units into model units. Not needed for a ymdraw drawing.",
+      "title": "Scale"
+    },
+    "cantilever_tolerance": {
+      "default": 0.02,
+      "description": "A member end within this of a support bears on it rather than cantilevers.",
+      "pattern": "^\\s*([0-9]*\\.?[0-9]+(?:/[0-9]+)?)\\s*(pt|in|ft|mm|cm|m)?\\s*$",
+      "patternErrorMessage": "A length: e.g. 16 in, 1.33 ft, 400 mm, or a number in the model's length unit.",
+      "title": "Cantilever Tolerance",
+      "type": [
+        "number",
+        "string"
+      ]
+    },
+    "joists": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Joists"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/Joists"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Spread drawn joists into arrays: one setting, or a list with `members` to set arrays apart. Without it, each collector is the member drawn.",
+      "title": "Joists"
+    },
+    "loads": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        ]
+      },
+      "description": "Each occupancy in the drawing's area loads: its pressure per load case, e.g. residential: {D: 15, L: 40}, or a $var holding that mapping.",
+      "title": "Loads",
+      "type": "object"
+    },
+    "rundown": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/Rundown"
+        }
+      ],
+      "default": false,
+      "description": "Trace the loads down through the members (needs loadtracer and `loads`).",
+      "title": "Rundown"
+    },
+    "output": {
+      "$ref": "#/$defs/Output"
+    },
+    "show": {
+      "description": "What to put on the page, in order.",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/PlotItem"
+          },
+          {
+            "$ref": "#/$defs/TableItem"
+          },
+          {
+            "$ref": "#/$defs/BeamItem"
+          }
+        ]
+      },
+      "title": "Show",
+      "type": "array"
+    }
+  },
+  "title": "PapermodelsBlock",
+  "type": "object"
+}

@@ -1,0 +1,40 @@
+[project]
+name = "ym-papermodels"
+dynamic = ["version"]
+description = "A _papermodels block for ymprint: build papermodels framing models from a drawing, declaratively."
+readme = "README.md"
+license = "Apache-2.0"
+authors = [{ name = "Connor Ferster", email = "connor@structuralpython.com" }]
+requires-python = ">=3.14"
+dependencies = [
+    "papermodels>=0.23.1",
+    "ymprint>=0.41.3",
+    "matplotlib>=3.11",
+    "pydantic>=2.10",
+    "shapely>=2.1",
+]
+
+[project.optional-dependencies]
+rundown = ["loadtracer>=0.10.0"]
+beamz = ["beamz9000>=0.16.0"]
+all = ["loadtracer>=0.10.0", "beamz9000>=0.16.0"]
+
+[project.urls]
+Home = "https://github.com/StructuralPython/ym-papermodels"
+
+# The _papermodels block for `ym` and every other ymprint application.
+[project.entry-points."ymprint.blocks"]
+_papermodels = "ym_papermodels.block:papermodels_block"
+
+[build-system]
+requires = ["flit_core>=3.12,<4"]
+build-backend = "flit_core.buildapi"
+
+[tool.flit.module]
+name = "ym_papermodels"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "loadtracer>=0.10.0", "beamz9000>=0.16.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,12 @@
+# The least a _papermodels block needs: a drawing. It builds the graph and puts
+# each member's LoadedElement model in the variable `framing`.
+_doc: {page-size: letter}
+
+Floor framing:
+  - _papermodels_framing:
+      drawing: _drawings/floor-framing-01.svg
+      show:
+        - plot: framing
+          joists: drawn
+          caption: Members as drawn on A-101, with the tags papermodels gave them
+  - "{{ framing.members | length }} members: {{ framing.members | join(', ') }}."

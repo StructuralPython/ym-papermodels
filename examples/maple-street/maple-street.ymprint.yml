@@ -1,0 +1,8 @@
+# Example project for ym-papermodels: the Maple Street floor framing.
+_data:
+  loads: data/loads.yml
+_build:
+  documents:
+  - notes/01-minimal.yml
+  - notes/02-plans.yml
+  - notes/03-rundown.yml

@@ -1,0 +1,29 @@
+# The whole rundown: joists, loads traced down with loadtracer, the models
+# saved for the member checks, a member table and the girder's loading.
+_doc: {page-size: letter}
+
+Load rundown:
+  - _papermodels_floor:
+      drawing: _drawings/floor-framing-01.svg
+      units: {drawing: in, length: ft, force: lb}
+      joists:
+        spacing: 16 in
+      loads:
+        residential: $loads.floor
+      rundown: true
+      output:
+        namespace: floor
+        save: ../build/floor-models.json
+        members: ["FB*", "J*"]
+        joists: representative
+      show:
+        - plot: loads
+          tags: false
+          caption: "Area load: residential, D 15 psf and L 40 psf"
+        - table: members
+          caption: Line loads from the rundown, by ASCE 7 load case
+        - beam: FB0.0
+          caption: "FB0.0: the loads it carries, labelled by source"
+  - "FB0.0 spans {{ floor.rundown['FB0.0'].spans | join(' / ') }} ft and carries
+     {{ (floor.summary | selectattr('Member', 'eq', 'FB0.0') | first)['L (plf)'] }} plf
+     of live load. The models are saved to build/floor-models.json for the member checks."
