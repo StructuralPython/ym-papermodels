@@ -1,0 +1,29 @@
+# A marked-up PDF of four levels: the sheets themselves, with each member's
+# tag, then a level's trib areas and the beams' loads from the rundown.
+_doc: {page-size: letter}
+
+Framing from the marked-up drawings:
+  - _papermodels_house:
+      source: ../drawings/framing-levels-1-4.pdf
+      scale: 1/4 in = 1 ft
+      joists: {spacing: 16 in}
+      loads:
+        toit: {D: 15 psf, S: 1.9 kPa}       # roof; any units forallpeople reads
+        plancher: {D: 15 psf, L: 40 psf}    # floors
+      rundown: true
+      output:
+        namespace: house
+        save: ../build/house-models.json
+        tagged_pdf: ../build/framing-tagged.pdf
+      show:
+        - plot: framing
+          pages: [1, 2, "3:4"]
+          caption: The marked-up framing, with the tag papermodels gave each member
+        - plot: trib_areas
+          pages: 3
+          caption: "Level 3: what each beam carries"
+        - table: members
+          members: ["FB*"]
+          caption: The beams, with their design spans and line loads from the rundown
+  - "{{ house.summary | selectattr('Type', 'eq', 'Beam') | list | length }} beams over four levels;
+     {{ house.errors | length }} members could not be analysed."

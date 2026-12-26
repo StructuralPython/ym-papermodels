@@ -3,9 +3,9 @@ The `_papermodels` block for ymprint documents (https://ymprint.structuralpython
 
     Floor framing:
       - _papermodels_floor:
-          drawing: _drawings/floor-framing-01.svg
+          source: _drawings/floor-framing-01.svg
           joists: {spacing: 16 in}
-          loads: {residential: $loads.floor}
+          loads: {residential: {D: 15 psf, L: 40 psf}}
           rundown: true
           output: {namespace: floor, save: ../build/floor-models.json}
           show:
@@ -59,7 +59,7 @@ def _fingerprint(block: PapermodelsBlock, base_dir: pathlib.Path) -> str:
     path = b.source_path(block, base_dir)
     source = [str(path), path.stat().st_mtime_ns if path and path.exists() else None]
     if path is None:
-        source = [repr([(s.geometry.wkt, s.properties) for s in block.drawing])]
+        source = [repr([(s.geometry.wkt, s.properties) for s in block.source])]
     keys = block.model_dump(include={"legend", "units", "scale", "cantilever_tolerance", "joists", "loads", "rundown", "layers"})
     return hashlib.sha1(json.dumps([source, keys], default=str, sort_keys=True).encode()).hexdigest()
 
@@ -82,10 +82,13 @@ def papermodels_block(block_key: str, block_value: Any, context: dict) -> list:
 
     The block's keys are listed after this text by `_help: _papermodels`.
 
-    SOURCE   One of:
-      drawing: a ymdraw drawing (.svg) or a _drawing namespace ($framing)
-      pdf:     a PDF with framing markup;  scale: 1/4 in = 1 ft
-      dxf:     a DXF;  layers: {S-JOIST: {Type: Joist, Rank: 0}}
+    SOURCE   source: the framing plan; its kind is read from the extension:
+      .svg  a ymdraw drawing (or a _drawing namespace, $framing)
+      .pdf  framing markup;  scale: 1/4 in = 1 ft
+      .dxf  framing on layers;  layers: {S-JOIST: {Type: Joist, Rank: 0}}
+
+    UNITS   Lengths and loads may carry units (16 in, 1 1/2 in, 15 psf,
+      2.4 kPa), read with forallpeople by papermodels.units.
 
     RESULTS IN THE DOCUMENT   In the variable `output.namespace` (default:
     the block's id): units, members, models (each member's
@@ -96,7 +99,7 @@ def papermodels_block(block_key: str, block_value: Any, context: dict) -> list:
     {{ floor.rundown["FB0.0"].spans }}, {{ floor.summary }} in a _table.
 
     SHOW   A list; each item is one of:
-      - plot: framing | trib_areas | loads
+      - plot: framing | trib_areas | loads;  pages: [1, 2, 4:8]
       - table: members | load_path
       - beam: FB0.0
     """
@@ -137,19 +140,45 @@ def _show(item, block: PapermodelsBlock, built: b.Built, data: dict, block_key: 
 
     box = content_box(context)
     if isinstance(item, PlotItem):
-        from .plots import framing_figure
+        from .model import page_numbers
+        from .plots import framing_figure, page_count, planes, sheet_figure
 
-        fig = framing_figure(built, item, block.units, box["width"] / 72, box["height"] * 0.5 / 72)
-        return convert_matplotfig_block(
-            block_key, FigureParams(fig=fig, caption=item.caption or "", scale_ratio=item.width_ratio), context)
+        path = b.source_path(block, pathlib.Path(context.get("base_dir", ".")))
+        has_pages = planes(built)
+        count = page_count(path) if block.kind == "pdf" else max(
+            (p + 1 for p in has_pages if isinstance(p, int)), default=1)
+        pages = page_numbers(item.pages, count) or [p + 1 for p in has_pages if isinstance(p, int)]
+        on_sheet = item.sheet if item.sheet is not None else (block.kind == "pdf" and item.plot == "framing")
+        if on_sheet and item.plot != "framing":
+            raise ValueError("show: sheet: true draws the framing over the PDF page; it can't show "
+                             f"{item.plot} (the plan of them is drawn without the sheet)")
+        width, height = box["width"] * item.width_ratio / 72, box["height"] * 0.5 / 72
+        story: list = []
+        for n, page in enumerate(pages):
+            caption = item.caption or ""
+            if len(pages) > 1:
+                caption = f"{caption} (page {page})" if caption else f"Page {page}"
+            if n:
+                story.append(Spacer(1, 8))
+            if on_sheet:
+                fig, view, legend_frac = sheet_figure(built, item, path, page, width, height)
+                story += _on_sheet(block_key, fig, view, legend_frac, path, page, caption, context)
+            else:
+                fig = framing_figure(built, item, block.units, width, height, plane=page - 1)
+                story += convert_matplotfig_block(
+                    block_key, FigureParams(fig=fig, caption=caption, scale_ratio=1.0), context)
+        return story
 
     if isinstance(item, TableItem):
         if item.table == "members":
             rows = data["summary"]
             if item.members is not None:
                 rows = [r for r in rows if b.matches(r["Member"], item.members)]
+            # Every column any row has (a member that carries nothing has no load columns).
+            keys = list(dict.fromkeys(k for r in rows for k in r))
+            rows = [{k: r.get(k, "-") for k in keys} for r in rows]
             # Spans say more than the length once there is a rundown; what a member carries is in load_path.
-            default = [c for c in rows[0] if c != "Carries" and not (c.startswith("Length") and any(k.startswith("Spans") for k in rows[0]))] if rows else None
+            default = [c for c in keys if c != "Carries" and not (c.startswith("Length") and any(k.startswith("Spans") for k in keys))] if rows else None
             columns = item.columns or default
         else:
             rows = [{"Member": r["Member"], "Type": r["Type"], "Carries": r["Carries"], "Bears on": r["Bears on"]}
@@ -157,8 +186,11 @@ def _show(item, block: PapermodelsBlock, built: b.Built, data: dict, block_key: 
             columns = item.columns
         number = re.compile(r"\((plf|klf|psf|ft|m|in|mm|lb|kip|kN.*)\)$")
         formats = {c: "{:,.1f}" if "plf" in c or "klf" in c else "{:,.2f}" for c in (columns or []) if number.search(c) and not c.startswith("Spans")}
+        # Numbers formatted here, so a member without a value can show "-".
+        rows = [{k: formats[k].format(v) if k in formats and isinstance(v, (int, float)) else v for k, v in r.items()}
+                for r in rows]
         story = convert_table_block(
-            block_key, TableParams(data=rows, columns=columns, format=formats, caption=item.caption), context)
+            block_key, TableParams(data=rows, columns=columns, caption=item.caption), context)
         return [_fit(f, box["width"] * item.width_ratio) for f in story]
 
     if isinstance(item, BeamItem):
@@ -186,6 +218,53 @@ def _show(item, block: PapermodelsBlock, built: b.Built, data: dict, block_key: 
             value["height"] = item.height
         return beam_block(f"_beam_{item.beam}", value, context)
     return []
+
+
+def _on_sheet(block_key: str, fig, view, legend_frac: float, pdf, page: int, caption: str, context: dict) -> list:
+    """
+    'fig' (the markup and tags, transparent) over 'view' of the PDF's page,
+    printed as vectors: the page is placed under the figure once the document
+    is built, the way a ymdraw drawing's PDF underlay is.
+    """
+    from reportlab.platypus import Flowable, Paragraph, Table
+    from ymprint.blocks import blockstyles
+    from ymprint.blocks.image_block import _underlaid
+    from ymprint.blocks.matplotfig_block import figure_drawing, figure_svg
+    from ymprint.pdf_underlay import Underlay
+
+    drawing, why = figure_drawing(figure_svg(fig))
+    if drawing is None:
+        raise ValueError(f"the plan of page {page} can't be drawn as vectors: {why}")
+    w_in, h_in = fig.get_size_inches()
+    width, height = w_in * 72, h_in * 72
+    drawing.scale(width / drawing.width, height / drawing.height)
+    drawing.width, drawing.height = width, height
+    plan_h = height * (1 - legend_frac)
+
+    class Plan(Flowable):
+        """The part of the figure over the page: its rect is where the page view goes."""
+
+        def __init__(self):
+            super().__init__()
+            self.width, self.height = width, plan_h
+
+        def wrap(self, aW, aH):
+            return self.width, self.height
+
+        def drawOn(self, canv, x, y, _sW=0):
+            # The whole figure (legend under the plan) is drawn from below the plan.
+            drawing.drawOn(canv, x, y - (height - plan_h))
+
+    if "data" in context:
+        context["data"].record_file(pdf)
+    plan = _underlaid(Plan(), Underlay(pdf=pathlib.Path(pdf), page=page, view=tuple(view)), context)
+    legend = Spacer(1, height - plan_h)
+    style = blockstyles.get_text_styles(blockstyles.block_scale(context)).get("image_caption")
+    rows = [[plan], [legend]] + ([[Paragraph(caption, style=style)]] if caption else [])
+    table = Table(rows, colWidths=[width])
+    table.setStyle([("LEFTPADDING", (0, 0), (-1, 1), 0), ("RIGHTPADDING", (0, 0), (-1, 1), 0),
+                    ("TOPPADDING", (0, 0), (-1, 1), 0), ("BOTTOMPADDING", (0, 0), (-1, 1), 0)])
+    return [table]
 
 
 def _fit(flowable, width: float):

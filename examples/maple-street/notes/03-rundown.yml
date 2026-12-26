@@ -4,7 +4,7 @@ _doc: {page-size: letter}
 
 Load rundown:
   - _papermodels_floor:
-      drawing: _drawings/floor-framing-01.svg
+      source: _drawings/floor-framing-01.svg
       units: {drawing: in, length: ft, force: lb}
       joists:
         spacing: 16 in

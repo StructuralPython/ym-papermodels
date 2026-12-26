@@ -16,9 +16,9 @@ def built():
     from ym_papermodels.model import PapermodelsBlock
 
     block = PapermodelsBlock.model_validate({
-        "drawing": "_drawings/floor-framing-01.svg",
+        "source": "_drawings/floor-framing-01.svg",
         "joists": {"spacing": "16 in"},
-        "loads": {"residential": {"D": 15, "L": 40}},
+        "loads": {"residential": {"D": "15 psf", "L": "40 psf"}},
         "rundown": True,
         "output": {"members": ["FB*", "J*"]},
     })
@@ -32,13 +32,23 @@ def test_members_and_representative_joists(built):
     assert set(data["representatives"]) == {"J0.0", "J0.1", "J0.2"}
 
 
-def test_girder_rundown_matches_the_demo(built):
+def test_girder_rundown(built):
     _, _, data = built
     fb = data["rundown"]["FB0.0"]
     assert fb["spans"] == pytest.approx([10.611, 10.444, 10.611])
     row = next(r for r in data["summary"] if r["Member"] == "FB0.0")
-    assert row["D (plf)"] == pytest.approx(182.1, abs=0.1)
-    assert row["L (plf)"] == pytest.approx(485.5, abs=0.1)
+    # 15 and 40 psf over its 375 ft² trib area, along 31.67 ft (design spans:
+    # the joists' 2 in overhangs past the beam lines are bearing, not load).
+    assert row["D (plf)"] == pytest.approx(177.4, abs=0.1)
+    assert row["L (plf)"] == pytest.approx(473.1, abs=0.1)
+
+
+def test_joists_span_design_spans(built):
+    _, _, data = built
+    # Centre of wall or beam to centre of beam: one span, no short end spans.
+    assert data["rundown"]["J0.0"]["spans"] == pytest.approx([11.666])
+    assert data["rundown"]["J0.1"]["spans"] == pytest.approx([12.0])
+    assert data["rundown"]["J0.1"]["supports"] == ["pin", "roller"]
 
 
 def test_models_are_loaded_element_models(built):
@@ -56,14 +66,67 @@ def test_trib_area_of_a_girder(built):
     assert member_trib(b, "FB0.0").area == pytest.approx(375, rel=0.02)
 
 
-@pytest.mark.parametrize("note", ["01-minimal", "02-plans", "03-rundown"])
-def test_examples_render(note, tmp_path):
+def _no_outputs(directory, names):
+    """Leave out what a render writes: build/ and the PDFs made from the notes."""
+    return [n for n in names if n == "build" or (pathlib.Path(directory).name == "notes" and n.endswith(".pdf"))]
+
+
+@pytest.mark.parametrize("project, note", [
+    ("maple-street", "01-minimal"),
+    ("maple-street", "02-plans"),
+    ("maple-street", "03-rundown"),
+    ("maple-street", "04-pdf-sheet"),
+    ("four-levels", "04-pdf-pages"),
+])
+def test_examples_render(project, note, tmp_path):
     import shutil
 
-    project = tmp_path / "maple-street"
-    shutil.copytree(EXAMPLE, project, ignore=shutil.ignore_patterns("*.pdf", "build"))
+    folder = tmp_path / project
+    shutil.copytree(EXAMPLE.parent / project, folder, ignore=_no_outputs)
     ym = pathlib.Path(sys.executable).with_name("ym")
-    run = subprocess.run([str(ym), "convert", f"notes/{note}.yml"], cwd=project, capture_output=True, text=True)
+    run = subprocess.run([str(ym), "convert", f"notes/{note}.yml"], cwd=folder, capture_output=True, text=True)
     assert run.returncode == 0, run.stdout + run.stderr
-    assert (project / "notes" / f"{note}.pdf").exists()
+    assert (folder / "notes" / f"{note}.pdf").exists()
     assert "⚠" not in run.stdout
+
+
+def test_pdf_sheet_has_the_page_under_the_tags(tmp_path):
+    import shutil
+
+    import pymupdf as mu
+
+    folder = tmp_path / "maple-street"
+    shutil.copytree(EXAMPLE, folder, ignore=_no_outputs)
+    ym = pathlib.Path(sys.executable).with_name("ym")
+    subprocess.run([str(ym), "convert", "notes/04-pdf-sheet.yml"], cwd=folder, check=True, capture_output=True)
+    with mu.open(folder / "notes" / "04-pdf-sheet.pdf") as doc:
+        text = doc[0].get_text()
+    # The architect's room names (from the PDF page placed under the plan) and the tags (drawn over it).
+    assert "KITCHEN" in text and "BEDROOM 1" in text
+
+
+def test_pdf_source_gives_the_drawings_members():
+    from ym_papermodels import build as b
+    from ym_papermodels.model import PapermodelsBlock
+
+    block = PapermodelsBlock.model_validate({
+        "source": "../drawings/A-101 Framing Markup.pdf", "scale": "3/16 in = 1 ft",
+        "joists": {"spacing": "16 in"}, "loads": {"residential": {"D": "0.72 kPa", "L": "40 psf"}},
+        "rundown": True, "output": {"members": ["FB*", "J*"]},
+    })
+    built = b.build(block, EXAMPLE / "notes")
+    data = b.results(block, built)
+    assert data["members"] == ["J0.0", "J0.1", "J0.2", "FB0.0", "FB0.1"]
+    row = next(r for r in data["summary"] if r["Member"] == "FB0.0")
+    assert row["D (plf)"] == pytest.approx(177.4 * 0.72 * 20.885 / 15, rel=0.01)  # 0.72 kPa = 15.04 psf
+    assert row["L (plf)"] == pytest.approx(473.2, abs=0.2)
+
+
+def test_loads_must_be_pressures():
+    from ym_papermodels import build as b
+    from ym_papermodels.model import PapermodelsBlock
+
+    block = PapermodelsBlock.model_validate({
+        "source": "_drawings/floor-framing-01.svg", "loads": {"residential": {"D": "15 plf"}}, "rundown": True})
+    with pytest.raises(ValueError, match="residential"):
+        b.occupancies(block)

@@ -1,0 +1,21 @@
+# The same floor read from the architect's PDF, marked up with framing
+# (tools/mark_up_pdf.py made the markup from the drawing): the sheet itself
+# with the tag of every member, then the loads from the rundown.
+_doc: {page-size: letter}
+
+Framing on A-101:
+  - _papermodels_a101:
+      source: ../drawings/A-101 Framing Markup.pdf
+      scale: 3/16 in = 1 ft
+      joists: {spacing: 16 in}
+      loads:
+        residential: $loads.floor
+      rundown: true
+      output: {namespace: a101, members: ["FB*", "J*"]}
+      show:
+        - plot: framing
+          pages: 1
+          highlight: [FB0.0]
+          caption: A-101 with the framing markup and the tag papermodels gave each member
+        - table: members
+          caption: The same members and loads as the drawing gives

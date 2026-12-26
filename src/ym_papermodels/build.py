@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any, Optional
 
-from .model import PapermodelsBlock, length, scale_factor
+from .model import PapermodelsBlock, length, model_units, scale_factor
 
 
 # --- ymdraw drawings ------------------------------------------------------------------
@@ -68,8 +68,32 @@ class Built:
 
 
 def source_path(block: PapermodelsBlock, base_dir: pathlib.Path) -> Optional[pathlib.Path]:
-    name = block.pdf or block.dxf or (block.drawing if isinstance(block.drawing, str) else None)
+    name = block.source if isinstance(block.source, str) and not block.source.strip().startswith("$") else None
     return None if name is None else (base_dir / name).resolve()
+
+
+def occupancies(block: PapermodelsBlock) -> dict[str, dict[str, float]]:
+    """
+    The pressure of each occupancy per load case, as numbers in force/length²:
+    quantities (15 psf, 2.4 kPa, or forallpeople values from a yaml+units file)
+    are converted; plain numbers are taken as they are.
+    """
+    units = model_units(block.units)
+    out = {}
+    for name, loads in block.loads.items():
+        if not isinstance(loads, dict):
+            raise ValueError(f"loads.{name} must be a mapping of load case to pressure, e.g. {{D: 15 psf, L: 40 psf}}")
+        try:
+            converted = units.parse_tree(dict(loads))
+        except ValueError as err:
+            raise ValueError(f"loads.{name}: {err}") from None
+        pressure = f"{block.units.force}/{block.units.length}**2"
+        for case, value in dict(loads).items():
+            if isinstance(value, str) or type(value).__name__ == "Physical":
+                # A quantity must be a pressure, not a line load or a length.
+                units.number(value, expect=pressure)
+        out[name] = {case: float(v) for case, v in converted.items()}
+    return out
 
 
 def build(block: PapermodelsBlock, base_dir: pathlib.Path) -> Built:
@@ -79,31 +103,36 @@ def build(block: PapermodelsBlock, base_dir: pathlib.Path) -> Built:
     from papermodels.datatypes.joist_models import JoistArrayModel
 
     units = block.units
+    mu = model_units(units)
     path = source_path(block, base_dir)
     if path is not None and not path.exists():
-        raise ValueError(f"the drawing was not found: {path}")
-    tolerance = length(block.cantilever_tolerance, units.length)
+        raise ValueError(f"the source was not found: {path}")
+    loads = occupancies(block) if block.rundown_options is not None else {}
+    # papermodels reads quantities itself once it knows the model's units.
+    tolerance = block.cantilever_tolerance
+    length(tolerance, units.length, units.force)  # a clear error for one that isn't a length
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        if block.pdf:
+        if block.kind == "pdf":
             scale = scale_factor(block.scale, "pt", units.length)
             graph = GeometryGraph.from_pdf_file(
-                path, block.legend, scale=scale, cantilever_abs_tol=tolerance, suppress_warnings=True)
-        elif block.dxf:
+                path, block.legend, scale=scale, cantilever_abs_tol=tolerance, suppress_warnings=True, units=mu)
+        elif block.kind == "dxf":
             scale = scale_factor(block.scale, units.drawing, units.length)
             layers = {k: {a: str(v) for a, v in attrs.items()} for k, attrs in block.layers.items()}
-            graph = GeometryGraph.from_dxf_file(path, layers, scale=scale, suppress_warnings=True)
+            graph = GeometryGraph.from_dxf_file(
+                path, layers, scale=scale, cantilever_abs_tol=tolerance, suppress_warnings=True, units=mu)
         else:
             if path is not None:
                 from ymprint.drawing_geometry import drawing_geometry
 
                 shapes = drawing_geometry(path)
             else:
-                shapes = list(block.drawing)
+                shapes = list(block.source)
             scale = scale_factor(block.scale, units.drawing, units.length)
             graph = GeometryGraph.from_annotations(
-                drawing_annotations(shapes), block.legend, scale=scale, cantilever_abs_tol=tolerance)
+                drawing_annotations(shapes), block.legend, scale=scale, cantilever_abs_tol=tolerance, units=mu)
 
         for joists in block.joist_settings:
             prefixes = [m for m in joists.members or [] if not re.search(r"\d", m)]
@@ -114,10 +143,9 @@ def build(block: PapermodelsBlock, base_dir: pathlib.Path) -> Built:
                     element_types=prefixes or None, tags=tags or None,
                     exclude_tags=[m for m in joists.exclude if re.search(r"\d", m)] or None,
                     exclude_element_types=[m for m in joists.exclude if not re.search(r"\d", m)] or None),
-                spacing=length(joists.spacing, units.length),
-                initial_offset=length(joists.initial_offset, units.length),
+                spacing=joists.spacing, initial_offset=joists.initial_offset,
                 joist_at_start=joists.at_start, joist_at_end=joists.at_end,
-                min_bearing=length(joists.min_bearing, units.length), suppress_warnings=True)
+                min_bearing=joists.min_bearing, suppress_warnings=True)
 
         if not block.joist_settings:
             # assign_collector_behaviour fills these in; without joists, the graph is used as drawn.
@@ -130,10 +158,8 @@ def build(block: PapermodelsBlock, base_dir: pathlib.Path) -> Built:
         if options is not None:
             from loadtracer.load_tracer import LoadTracer
 
-            occupancies = {name: {case: float(v) for case, v in dict(loads).items()}
-                           for name, loads in block.loads.items()}
             tracer = LoadTracer(
-                geometry_graph=graph, occupancies=occupancies, joist_loads=options.joist_loads,
+                geometry_graph=graph, occupancies=loads, joist_loads=options.joist_loads,
                 frame_backend=options.backend, on_error=options.on_error, show_progress=False)
             tracer.execute_analyses()
             built.tracer = tracer
