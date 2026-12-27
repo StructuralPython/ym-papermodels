@@ -91,9 +91,24 @@ def occupancies(block: PapermodelsBlock) -> dict[str, dict[str, float]]:
         for case, value in dict(loads).items():
             if isinstance(value, str) or type(value).__name__ == "Physical":
                 # A quantity must be a pressure, not a line load or a length.
-                units.number(value, expect=pressure)
+                try:
+                    units.number(value, expect=pressure)
+                except ValueError:
+                    raise ValueError(f"loads.{name}: {case}: {str(value)!r} is not a pressure; "
+                                     "write e.g. 15 psf or 0.72 kPa") from None
         out[name] = {case: float(v) for case, v in converted.items()}
     return out
+
+
+def check_occupancies(graph, loads: dict) -> None:
+    """Every occupancy drawn needs loads: without them loadtracer would skip each member it reaches."""
+    drawn = sorted({g.occupancy for g in graph.loading_geometries if g.occupancy})
+    missing = [o for o in drawn if o not in loads]
+    if missing:
+        given = ", ".join(sorted(loads)) or "none"
+        raise ValueError(
+            f"the drawing has occupancy {', '.join(repr(o) for o in missing)}, which `loads` doesn't give "
+            f"(it gives {given}); add e.g. loads: {{{missing[0]}: {{D: 15 psf, L: 40 psf}}}}")
 
 
 def build(block: PapermodelsBlock, base_dir: pathlib.Path) -> Built:
@@ -111,10 +126,23 @@ def build(block: PapermodelsBlock, base_dir: pathlib.Path) -> Built:
     # papermodels reads quantities itself once it knows the model's units.
     tolerance = block.cantilever_tolerance
     length(tolerance, units.length, units.force)  # a clear error for one that isn't a length
+    for i, joists in enumerate(block.joist_settings):
+        where = "joists" if len(block.joist_settings) == 1 else f"joists[{i}]"
+        for key in ("spacing", "initial_offset"):
+            value = getattr(joists, key)
+            try:
+                number = length(value, units.length, units.force)
+            except ValueError:
+                raise ValueError(f"{where}.{key}: {value!r} is not a length; write e.g. 16 in, 1.33 ft or 400 mm") from None
+            if key == "spacing" and number <= 0:
+                raise ValueError(f"{where}.spacing must be more than 0, got {value!r}")
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         if block.kind == "pdf":
+            if block.scale is None:
+                raise ValueError("a .pdf source needs `scale`, the drawing's scale on the sheet: "
+                                 "e.g. scale: 1/4 in = 1 ft, or scale: 1:50")
             scale = scale_factor(block.scale, "pt", units.length)
             graph = GeometryGraph.from_pdf_file(
                 path, block.legend, scale=scale, cantilever_abs_tol=tolerance, suppress_warnings=True, units=mu)
@@ -156,6 +184,7 @@ def build(block: PapermodelsBlock, base_dir: pathlib.Path) -> Built:
 
         options = block.rundown_options
         if options is not None:
+            check_occupancies(graph, loads)
             from loadtracer.load_tracer import LoadTracer
 
             tracer = LoadTracer(

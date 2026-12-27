@@ -119,8 +119,10 @@ def papermodels_block(block_key: str, block_value: Any, context: dict) -> list:
         if "vars" in context:
             context["vars"][namespace] = {**data, "graph": built.graph, "elements": built.elements, "tracer": built.tracer}
         story: list = []
+        if built.errors:
+            story += _errors_note(block_key, built.errors, context)
         for i, item in enumerate(block.show):
-            if i:
+            if i or built.errors:
                 story.append(Spacer(1, 10))
             story += _show(item, block, built, data, block_key, namespace, context)
         return story
@@ -218,6 +220,30 @@ def _show(item, block: PapermodelsBlock, built: b.Built, data: dict, block_key: 
             value["height"] = item.height
         return beam_block(f"_beam_{item.beam}", value, context)
     return []
+
+
+def _errors_note(block_key: str, errors: dict, context: dict) -> list:
+    """
+    With `on_error: collect`, the members loadtracer couldn't analyse, printed
+    above the block's output: their loads are missing from it, so the page says so.
+    """
+    from html import escape
+
+    from reportlab.lib.colors import HexColor
+    from reportlab.lib.styles import ParagraphStyle
+    from reportlab.platypus import Paragraph
+    from ymprint.blocks import blockstyles, warn_author
+
+    members = sorted({re.sub(r"-\d+$", "", m) for m in errors})
+    first = next(iter(errors.values()))
+    text = (f"Rundown incomplete: loadtracer could not analyse {len(errors)} member(s) "
+            f"({', '.join(members)}); their loads, and the loads they pass on, are missing below. "
+            f"First error: {first}")
+    warn_author(context, f"{block_key}: {text}")
+    body = blockstyles.get_text_styles(blockstyles.block_scale(context))["admonition_danger_body"]
+    style = ParagraphStyle("pm_error", parent=body, textColor=HexColor("#a61b1b"), borderColor=HexColor("#a61b1b"),
+                           borderWidth=0.75, borderPadding=5, backColor=HexColor("#fdf0f0"))
+    return [Spacer(1, 4), Paragraph(escape(text), style=style), Spacer(1, 4)]
 
 
 def _on_sheet(block_key: str, fig, view, legend_frac: float, pdf, page: int, caption: str, context: dict) -> list:
