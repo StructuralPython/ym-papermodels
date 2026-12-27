@@ -130,3 +130,64 @@ def test_loads_must_be_pressures():
         "source": "_drawings/floor-framing-01.svg", "loads": {"residential": {"D": "15 plf"}}, "rundown": True})
     with pytest.raises(ValueError, match="residential"):
         b.occupancies(block)
+
+
+def _block(**keys):
+    from ym_papermodels.model import PapermodelsBlock
+
+    return PapermodelsBlock.model_validate({"source": "_drawings/floor-framing-01.svg", **keys})
+
+
+def test_a_word_for_a_length_is_a_clear_error():
+    from ym_papermodels import build as b
+
+    with pytest.raises(ValueError, match=r"joists.spacing: 'sixteen inches' is not a length"):
+        b.build(_block(joists={"spacing": "sixteen inches"}), EXAMPLE / "notes")
+
+
+def test_an_occupancy_without_loads_is_an_error():
+    from ym_papermodels import build as b
+
+    block = _block(joists={"spacing": "16 in"}, loads={"office": {"D": "15 psf", "L": "50 psf"}}, rundown=True)
+    with pytest.raises(ValueError, match=r"occupancy 'residential', which `loads` doesn't give \(it gives office\)"):
+        b.build(block, EXAMPLE / "notes")
+
+
+def test_collected_errors_are_printed_on_the_page(monkeypatch):
+    from ymprint.blocks import blockstyles
+
+    from ym_papermodels.block import _errors_note
+
+    monkeypatch.setattr(blockstyles, "block_scale", lambda context: 1.0)
+
+    errors = {"J0.0-0": "Member J0.0-0: no supports", "J0.0-1": "Member J0.0-1: no supports"}
+    story = _errors_note("_papermodels_floor", errors, {})
+    text = story[1].text
+    assert text.startswith("Rundown incomplete: loadtracer could not analyse 2 member(s) (J0.0)")
+    assert "First error: Member J0.0-0: no supports" in text
+
+
+def test_a_pdf_without_a_scale_is_an_error():
+    from ym_papermodels import build as b
+    from ym_papermodels.model import PapermodelsBlock
+
+    block = PapermodelsBlock.model_validate({"source": "../drawings/A-101 Framing Markup.pdf"})
+    with pytest.raises(ValueError, match=r"a .pdf source needs `scale`"):
+        b.build(block, EXAMPLE / "notes")
+
+
+@pytest.mark.parametrize("spacing", ["0 in", "-16 in"])
+def test_spacing_must_be_positive(spacing):
+    from ym_papermodels import build as b
+
+    with pytest.raises(ValueError, match=rf"joists.spacing must be more than 0, got '{spacing}'"):
+        b.build(_block(joists={"spacing": spacing}), EXAMPLE / "notes")
+
+
+def test_a_load_that_is_not_a_pressure_names_its_key():
+    from ym_papermodels import build as b
+
+    block = _block(joists={"spacing": "16 in"}, loads={"residential": {"D": "15 psf", "L": "40 ft"}}, rundown=True)
+    with pytest.raises(ValueError, match=r"loads.residential: L: '40 ft' is not a pressure"):
+        b.build(block, EXAMPLE / "notes")
+

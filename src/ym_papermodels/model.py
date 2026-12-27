@@ -288,7 +288,15 @@ ShowItem = Union[PlotItem, TableItem, BeamItem]
 
 
 class PapermodelsBlock(_Model):
-    """The value of a `_papermodels` block."""
+    """A framing plan built into papermodels models, with its load rundown, plots and tables."""
+
+    @staticmethod
+    def _titles(schema: dict) -> None:
+        # pydantic drops a field's title next to a $ref; YmStudio labels fields by title.
+        for key in ("units", "output"):
+            schema["properties"][key]["title"] = key.capitalize()
+
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True, json_schema_extra=_titles)
 
     # format: path tells YmStudio it's a file, not code (it edits `source` as Python by convention).
     source: Annotated[Any, WithJsonSchema({"type": "string", "format": "path", "pattern": r"^\$|\.([sS][vV][gG]|[pP][dD][fF]|[dD][xX][fF])$",
@@ -301,7 +309,7 @@ class PapermodelsBlock(_Model):
         None, description="With `dxf`: the legend entry of each layer, e.g. "
         "S-JOIST: {Type: Joist, Rank: 0}, S-BEAM: {Type: Floor Beam, Rank: 1}.")
     legend: str = Field("legend", description="The text that marks a legend entry.")
-    units: Units = Field(default_factory=Units)
+    units: Units = Field(default_factory=Units, description="The drawing's unit, and the length and force units of the models, plots and tables.")
     scale: Optional[Annotated[Union[float, str], WithJsonSchema({"type": ["number", "string"]})]] = Field(
         None, description='A PDF or DXF: the paper scale ("1/4 in = 1 ft", "1:50"), or a number '
         "that turns drawing units into model units. Not needed for a ymdraw drawing.")
@@ -321,7 +329,7 @@ class PapermodelsBlock(_Model):
     rundown: Union[bool, Rundown] = Field(
         False, description="Trace the loads down through the members (needs loadtracer and `loads`).")
 
-    output: Output = Field(default_factory=Output)
+    output: Output = Field(default_factory=Output, description="Where the results go: the document variable, and a JSON file if asked.")
     show: list[ShowItem] = Field(default_factory=list, description="What to put on the page, in order.")
 
     @model_validator(mode="after")
