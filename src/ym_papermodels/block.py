@@ -75,6 +75,15 @@ def _built(block: PapermodelsBlock, block_key: str, base_dir: pathlib.Path) -> b
     return built
 
 
+def _warn_outside(block_key: str, key: str, target: pathlib.Path, context: dict) -> None:
+    """Warns the author when 'target' is outside the project folder."""
+    from ymprint.blocks import warn_author
+    root = pathlib.Path(context.get("project_root") or context.get("base_dir", ".")).resolve()
+    if not target.resolve().is_relative_to(root):
+        warn_author(context, f"{block_key}: {key} writes {target.resolve()}, outside the project "
+                    f"folder {root}; the document won't carry it if the project is moved or shared")
+
+
 def papermodels_block(block_key: str, block_value: Any, context: dict) -> list:
     """
     A framing plan, built into papermodels LoadedElement models, with its
@@ -112,7 +121,9 @@ def papermodels_block(block_key: str, block_value: Any, context: dict) -> list:
         built = _built(block, block_key, base_dir)
         data = b.results(block, built)
         if block.output.save:
-            b.save(data, base_dir / block.output.save)
+            target = base_dir / block.output.save
+            _warn_outside(block_key, "output.save", target, context)
+            b.save(data, target)
         if block.output.tagged_pdf:
             built.graph.export_tagged_pdf(base_dir / block.output.tagged_pdf)
         namespace = block.output.namespace or _block_id(block_key) or "papermodels"

@@ -191,3 +191,21 @@ def test_a_load_that_is_not_a_pressure_names_its_key():
     with pytest.raises(ValueError, match=r"loads.residential: L: '40 ft' is not a pressure"):
         b.build(block, EXAMPLE / "notes")
 
+
+
+@pytest.mark.parametrize("spacing", [16, 1.33, "16"])
+def test_a_spacing_without_a_unit_is_an_error(spacing):
+    from ym_papermodels import build as b
+
+    with pytest.raises(ValueError, match=r"joists.spacing: '?[0-9.]+'? has no unit"):
+        b.build(_block(joists={"spacing": spacing}), EXAMPLE / "notes")
+
+
+def test_a_save_path_outside_the_project_warns(tmp_path):
+    from ym_papermodels.block import _warn_outside
+
+    project = tmp_path / "project"
+    context = {"project_root": project, "base_dir": project / "notes"}
+    _warn_outside("_papermodels", "output.save", project / "build" / "m.json", context)  # inside: quiet
+    with pytest.warns(UserWarning, match=r"output.save writes .*m.json, outside the project folder"):
+        _warn_outside("_papermodels", "output.save", tmp_path / "elsewhere" / "m.json", context)

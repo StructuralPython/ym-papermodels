@@ -139,7 +139,7 @@ class Joists(_Model):
         None, description="The collectors to spread, by tag prefix (J) or tag (J0.1). Default: all.")
     exclude: list[str] = Field(default_factory=list, description="Collectors to leave as drawn, by tag prefix or tag.")
     spacing: Annotated[Union[float, str], WithJsonSchema(LENGTH_SCHEMA)] = Field(
-        description="Centre to centre, e.g. 16 in or 400 mm.")
+        description="Centre to centre, with a unit: e.g. 16 in or 400 mm. A number without a unit is an error.")
     initial_offset: Annotated[Union[float, str], WithJsonSchema(LENGTH_SCHEMA)] = Field(
         0, description="From the start of the array to the first joist.")
     at_start: bool = Field(True, description="A joist at the start of the array.")
@@ -168,7 +168,8 @@ class Output(_Model):
         "(floor for _papermodels_floor), else `papermodels`.")
     save: Optional[str] = Field(
         None, description="A JSON file for the models, relative to the document, e.g. "
-        "../build/floor-models.json. Written on every render.")
+        "../build/floor-models.json. Written on every render. A path outside the project folder "
+        "is written, with a warning.")
     members: Optional[list[str]] = Field(
         None, description="The members to output, as tags or patterns: [FB*, J0.1-*]. Default: all.")
     joists: Literal["all", "representative", "none"] = Field(

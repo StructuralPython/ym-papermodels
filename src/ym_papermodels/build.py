@@ -130,6 +130,8 @@ def build(block: PapermodelsBlock, base_dir: pathlib.Path) -> Built:
         where = "joists" if len(block.joist_settings) == 1 else f"joists[{i}]"
         for key in ("spacing", "initial_offset"):
             value = getattr(joists, key)
+            if _bare_number(value) not in (None, 0):
+                raise ValueError(f"{where}.{key}: {value!r} has no unit; write e.g. 16 in, 1.33 ft or 400 mm")
             try:
                 number = length(value, units.length, units.force)
             except ValueError:
@@ -312,6 +314,18 @@ def results(block: PapermodelsBlock, built: Built) -> dict:
         data["rundown"] = {name: built.rundown[tag] for name, tag in members.items() if tag in built.rundown}
         data["errors"] = built.errors
     return data
+
+
+def _bare_number(value) -> Optional[float]:
+    """The number, if 'value' is a number with no unit (16, "16"), else None."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return value
+    try:
+        return float(str(value).strip())
+    except ValueError:
+        return None
 
 
 def save(data: dict, path: pathlib.Path) -> None:
