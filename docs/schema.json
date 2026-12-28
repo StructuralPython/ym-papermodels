@@ -108,7 +108,7 @@
           "type": "array"
         },
         "spacing": {
-          "description": "Centre to centre, e.g. 16 in or 400 mm.",
+          "description": "Centre to centre, with a unit: e.g. 16 in or 400 mm. A number without a unit is an error.",
           "pattern": "^\\s*[0-9]*\\.?[0-9]+(?:\\s+[0-9]+)?(?:/[0-9]+)?(?:\\s+\\S.*)?$",
           "patternErrorMessage": "A length: e.g. 16 in, 1.33 ft, 400 mm, or a number in the model's length unit.",
           "title": "Spacing",
@@ -185,7 +185,7 @@
             }
           ],
           "default": null,
-          "description": "A JSON file for the models, relative to the document, e.g. ../build/floor-models.json. Written on every render.",
+          "description": "A JSON file for the models, relative to the document, e.g. ../build/floor-models.json. Written on every render. A path outside the project folder is written, with a warning.",
           "title": "Save"
         },
         "members": {
