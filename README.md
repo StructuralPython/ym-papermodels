@@ -27,7 +27,7 @@ Floor framing:
         - beam: FB0.0
 ```
 
-Install it next to ymprint (`uv add "ym-papermodels[all]"` once published). It needs papermodels 0.24.0 (quantities with units and design spans; [papermodels#152](https://github.com/StructuralPython/papermodels/pull/152)). The block is found through the `ymprint.blocks` entry point, so `ym convert` and YmStudio pick it up with no other set-up.
+Install it next to ymprint: `uv add "ym-papermodels[all]"` (or `pip install "ym-papermodels[all]"`). It needs papermodels 0.24.0 (quantities with units and design spans; [papermodels#152](https://github.com/StructuralPython/papermodels/pull/152)). The block is found through the `ymprint.blocks` entry point, so `ym convert` and YmStudio pick it up with no other set-up.
 
 ## The datamodel
 
@@ -197,7 +197,7 @@ Four levels marked up on four pages of one PDF. `pages: [1, 2, "3:4"]` draws a t
 
 The block is a card like any other, with `source` as its main field. The first render builds the model (2.4 s for the A-101 note here); after that the build is cached until the source file or the model keys change, so editing a caption re-renders in about 0.3 s.
 
-YmStudio edits a field named `source` as Python unless the block's schema marks it `"format": "path"`, which `_papermodels` does. Until that YmStudio change is released, the card shows `source` in a code editor.
+YmStudio edits a field named `source` as Python unless the block's schema marks it `"format": "path"`, which `_papermodels` does. YmStudio 0.8.3 and later read it that way, so the card shows `source` as a path field.
 
 ![YmStudio with the A-101 note: the _papermodels_a101 card with its Source field, and the rendered page with the tagged sheet and the member table](docs/images/studio-pdf.png)
 
